@@ -7,15 +7,39 @@ try {
   throw new Error('Некорректная структура questions.json');
  }
   const authorMode = new URLSearchParams(location.search).get('set')==='author';
- const questions = authorMode ? originalQuestions : fipiQuestions;
+ const bank = authorMode ? originalQuestions : fipiQuestions;
  const key = authorMode ? 'ege-russian-100-v1' : 'ege-russian-fipi-v1';
- const fresh=()=>({answers:Array(questions.length).fill(''), index:0, finished:false});
+ const ids=bank.map((q,i)=>q.id || 'index-'+i);
+ const byId=new Map(bank.map((q,i)=>[ids[i],q]));
+ function shuffle(items) {
+  const result=items.slice();
+  for(let i=result.length-1;i>0;i--) {
+   const k=Math.floor(Math.random()*(i+1));
+   [result[i],result[k]]=[result[k],result[i]];
+  }
+  return result;
+ }
+ const fresh=()=>({order:shuffle(ids),answers:Array(bank.length).fill(''),index:0,finished:false});
  let state=fresh();
  try {
   const saved=JSON.parse(localStorage.getItem(key));
-  if (saved && saved.answers.length===questions.length && questions[saved.index]) state=saved;
+  if(saved && Array.isArray(saved.answers)) {
+   const oldOrder=Array.isArray(saved.order)?saved.order:ids.slice(0,saved.answers.length);
+   if(oldOrder.length===saved.answers.length && new Set(oldOrder).size===oldOrder.length && oldOrder.every(id=>byId.has(id))) {
+    const extra=shuffle(ids.filter(id=>!oldOrder.includes(id)));
+    const order=oldOrder.concat(extra);
+    const answers=saved.answers.concat(extra.map(()=>''));
+    if(!saved.order && !saved.answers.some(x=>typeof x==='string' && x.trim()) && !saved.finished) {
+     state=fresh();
+    } else {
+     state={order,answers,index:Math.max(0,Math.min(order.length-1,Number(saved.index)||0)),finished:!!saved.finished && extra.length===0};
+    }
+   }
+  }
  } catch {}
+ let questions=state.order.map(id=>byId.get(id));
  function save() {try {localStorage.setItem(key,JSON.stringify(state));} catch {}}
+ save();
  function normal(value) {return value.toLowerCase().replace(/ё/g,'е').replace(/[\s,;]/g,'');}
  function isCorrect(q,value) {
   const answer=normal(value);
@@ -153,7 +177,7 @@ try {
   };
   get('restart').onclick=()=>{
    if(!window.confirm('Начать заново и удалить ответы этой попытки?')) return;
-   state=fresh();save();render();window.scrollTo(0,0);
+   state=fresh();questions=state.order.map(id=>byId.get(id));save();render();window.scrollTo(0,0);
   };
   render();
   if(!state.finished) get('answer').focus();
